@@ -490,3 +490,116 @@ resource "aws_codebuild_project" "remediation" {
     }
   }
 }
+
+//Phase 4 
+
+//Create a dymamoDB table to store drift events for auditing and tracking purposes
+resource "aws_dynamodb_table" "drift_events" {
+  name         = "terraform-drift-events"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "project"
+ //TODO: Add Partition key
+  
+
+ //Attributes:
+# - project — project name
+# - timestamp — ISO 8601 timestamp (e.g., "2026-07-21T00:57:06Z")
+# - drift_count — total number of changes detected
+# - high_count — number of HIGH severity changes
+# - medium_count — number of MEDIUM severity changes
+# - low_count — number of LOW severity changes
+# - changes — JSON array of the actual changes (address, type, actions)
+# - action_taken — what happened (auto-remediated, notified, logged)
+# - status — event status (detected, remediated, pending_review)
+
+ attribute {
+    name = "project"
+    type = "S"
+  }
+  attribute {
+    name = "timestamp"
+    type = "S"
+  }
+
+  attribute {
+    name = "drift_count"
+    type = "N"
+  }
+
+  attribute {
+    name = "high_count"
+    type = "N"
+  }
+
+  attribute {
+    name = "medium_count"
+    type = "N"
+  }
+
+  attribute {
+    name = "low_count"
+    type = "N"
+  }
+
+  attribute {
+    name = "changes"
+    type = "S"
+  }
+
+  attribute {
+    name = "action_taken"
+    type = "S"
+  }
+
+  attribute {
+    name = "status"
+    type = "S"
+  }
+  tags = {
+    Name        = "terraform-drift-events"
+    Environment = "dev"
+  }
+}
+resource "aws_iam_role" "dynamo_db_lambda" {
+  name = "terraform-drift-dynamo-db-lambda"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+//IAM policy for the Lambda function to write to DynamoDB
+resource "aws_iam_role_policy" "dynamo_db_lambda" {
+  name = "terraform-drift-dynamo-db-lambda"
+  role = aws_iam_role.dynamo_db_lambda.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:PutItem",
+          "dynamodb:UpdateItem",
+          "dynamodb:GetItem",
+          "dynamodb:Query",
+          "dynamodb:Scan"
+        ]
+        Resource = aws_dynamodb_table.drift_events.arn
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+        ]
+        Resource = "arn:aws:logs:${var.aws_region}:*:*"
+      }
+    ]
+  })
+
