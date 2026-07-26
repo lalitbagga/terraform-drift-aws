@@ -528,9 +528,121 @@ resource "aws_dynamodb_table" "drift_events" {
     type = "S"
   }
 
+  attribute {
+    name = "remediation_build_id"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "remediation-build-id-index"
+    hash_key        = "remediation_build_id"
+    projection_type = "KEYS_ONLY"
+  }
+
   tags = {
     Name        = "terraform-drift-events"
     Environment = "dev"
   }
 }
 
+# ── Phase 4: Remediation Completion Tracking ───────────────────────────────────
+resource "aws_iam_role" "remediation_status_lambda" {
+  name = "terraform-drift-remediation-status-lambda"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "remediation_status_lambda" {
+  name = "terraform-drift-remediation-status-lambda"
+  role = aws_iam_role.remediation_status_lambda.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents",
+        ]
+        Resource = "arn:aws:logs:${var.aws_region}:*:*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:Query",
+          "dynamodb:UpdateItem",
+        ]
+        Resource = [
+          aws_dynamodb_table.drift_events.arn,
+          "${aws_dynamodb_table.drift_events.arn}/index/remediation-build-id-index",
+        ]
+      },
+    ]
+  })
+}
+
+data "archive_file" "remediation_status_lambda" {
+  type        = "zip"
+  source_file = "${path.module}/lambda/remediation_status.py"
+  output_path = "${path.module}/lambda/remediation_status.zip"
+}
+
+resource "aws_lambda_function" "remediation_status" {
+  function_name = "terraform-drift-remediation-status"
+  filename      = data.archive_file.remediation_status_lambda.output_path
+  handler       = "remediation_status.lambda_handler"
+  runtime       = "python3.12"
+  role          = aws_iam_role.remediation_status_lambda.arn
+  timeout       = 30
+
+  source_code_hash = data.archive_file.remediation_status_lambda.output_base64sha256
+
+  environment {
+    variables = {
+      DRIFT_EVENTS_TABLE = aws_dynamodb_table.drift_events.name
+    }
+  }
+}
+
+resource "aws_cloudwatch_event_rule" "remediation_status" {
+  name        = "terraform-drift-remediation-status"
+  description = "Tracks terminal states for Terraform drift remediation builds"
+
+  event_pattern = jsonencode({
+    source      = ["aws.codebuild"]
+    detail-type = ["CodeBuild Build State Change"]
+    detail = {
+      project-name = [aws_codebuild_project.remediation.name]
+      build-status = [
+        "SUCCEEDED",
+        "FAILED",
+        "FAULT",
+        "STOPPED",
+        "TIMED_OUT",
+      ]
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "remediation_status" {
+  rule      = aws_cloudwatch_event_rule.remediation_status.name
+  target_id = "RemediationStatusLambda"
+  arn       = aws_lambda_function.remediation_status.arn
+}
+
+resource "aws_lambda_permission" "eventbridge_remediation_status" {
+  statement_id  = "AllowEventBridgeInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.remediation_status.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.remediation_status.arn
+}
