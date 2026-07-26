@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 import boto3
 
 codebuild = boto3.client("codebuild")
+dynamodb = boto3.resource("dynamodb")
+drift_table = dynamodb.Table(os.environ["DRIFT_EVENTS_TABLE"])
 
 # Severity definitions
 HIGH_RISK_TYPES = {
@@ -99,20 +101,63 @@ def lambda_handler(event, context):
         # Log the classified drift
         print(f"Drift classification: {json.dumps(summary, indent=2)}")
 
-        # Only auto-remediate LOW severity changes that are NOT deletions
-        # Deletions should be reviewed manually
-        low_changes_to_remediate = [
-            change for change in classified["LOW"]
-            if "delete" not in change.get("actions", [])
-        ]
+        # A remediation build runs a full terraform apply, so it is safe to
+        # start only when every detected change is LOW and none is a deletion.
+        all_changes_are_safe = (
+            bool(changes)
+            and len(classified["LOW"]) == len(changes)
+            and all(
+                "delete" not in change.get("actions", [])
+                for change in classified["LOW"]
+            )
+        )
 
-        if low_changes_to_remediate:
-            print(f"Triggering remediation for {len(low_changes_to_remediate)} LOW severity changes (excluding deletions)")
-            codebuild.start_build(projectName=os.environ.get("REMEDIATION_PROJECT_NAME", "terraform-drift-remediation"))
+        action_taken = "manual_review"
+        status = "CLASSIFIED"
+        remediation_build_id = None
+
+        if all_changes_are_safe:
+            print(
+                f"Triggering remediation for {len(changes)} LOW severity "
+                "changes (excluding deletions)"
+            )
+            try:
+                response = codebuild.start_build(
+                    projectName=os.environ.get(
+                        "REMEDIATION_PROJECT_NAME",
+                        "terraform-drift-remediation",
+                    )
+                )
+                action_taken = "remediation_triggered"
+                status = "REMEDIATION_STARTED"
+                remediation_build_id = response["build"]["id"]
+                print(f"Remediation build started: {remediation_build_id}")
+            except Exception as error:
+                print(f"Failed to start remediation build: {error}")
+                action_taken = "remediation_failed"
+                status = "REMEDIATION_FAILED"
         else:
-            print("No LOW severity changes to auto-remediate (deletions require manual review)")
+            print(
+                "No safe auto-remediation: all changes must be LOW severity "
+                "and must not include deletions"
+            )
 
-        # TODO Phase 3: Auto-remediate HIGH severity changes
-        # TODO Phase 3: Alert on MEDIUM severity changes
+        item = {
+            "project": project,
+            "timestamp": timestamp,
+            "drift_count": len(changes),
+            "high_count": len(classified["HIGH"]),
+            "medium_count": len(classified["MEDIUM"]),
+            "low_count": len(classified["LOW"]),
+            "changes": classified,
+            "action_taken": action_taken,
+            "status": status,
+        }
+
+        if remediation_build_id:
+            item["remediation_build_id"] = remediation_build_id
+
+        drift_table.put_item(Item=item)
+        print(f"Saved drift event to DynamoDB: {project}/{timestamp}")
 
     return {"statusCode": 200, "body": "Drift classified"}

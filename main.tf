@@ -268,13 +268,13 @@ resource "aws_iam_role_policy" "lambda" {
           "logs:PutLogEvents",
         ]
         Resource = "arn:aws:logs:${var.aws_region}:*:*"
-      }, {
+        }, {
         Effect = "Allow"
         Action = [
           "codebuild:StartBuild",
         ]
         Resource = aws_codebuild_project.remediation.arn
-      }, {
+        }, {
         Effect = "Allow"
         Action = [
           "dynamodb:PutItem",
@@ -304,6 +304,13 @@ resource "aws_lambda_function" "severity" {
   timeout       = 30
 
   source_code_hash = data.archive_file.severity_lambda.output_base64sha256
+
+  environment {
+    variables = {
+      DRIFT_EVENTS_TABLE       = aws_dynamodb_table.drift_events.name
+      REMEDIATION_PROJECT_NAME = aws_codebuild_project.remediation.name
+    }
+  }
 }
 
 resource "aws_sns_topic_subscription" "lambda" {
@@ -328,8 +335,8 @@ resource "aws_iam_role" "remediation" {
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
-      Principal = { Service = "codebuild.amazonaws.com" }  
-    Action    = "sts:AssumeRole"
+      Principal = { Service = "codebuild.amazonaws.com" }
+      Action    = "sts:AssumeRole"
     }]
   })
 }
@@ -338,139 +345,139 @@ resource "aws_iam_role_policy" "remediation" {
   name = "terraform-drift-remediation"
   role = aws_iam_role.remediation.id
 
-    policy = jsonencode({
-      Version = "2012-10-17"
-      Statement = [
-        {
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
         # Read/Write the Three-Tier Terraform state from S3
         # Needs PutObject/DeleteObject for state locking during apply
-          Effect = "Allow"
-          Action = [
-            "s3:GetObject",
-            "s3:ListBucket",
-            "s3:PutObject",
-            "s3:DeleteObject"
-          ]
-          Resource = [
-            "arn:aws:s3:::three-tier-tf-state-us-east-2",
-            "arn:aws:s3:::three-tier-tf-state-us-east-2/*",
-          ]
-        },
-        {
-           # CloudWatch Logs permissions
-          Effect = "Allow"
-          Action = [
-            "logs:*",
-          ]
-          Resource = "arn:aws:logs:${var.aws_region}:*:*"
-        },
-         # SSM parameters
-        {
-          Effect = "Allow"
-          Action = [
-            "ssm:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # IAM permissions for creating/modifying roles and policies
-          # TODO: Scope down to specific resources for production
-          Effect = "Allow"
-          Action = [
-            "iam:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # EC2 permissions for VPC, instances, security groups, etc.
-          Effect = "Allow"
-          Action = [
-            "ec2:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # ECR permissions for repositories
-          Effect = "Allow"
-          Action = [
-            "ecr:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # ECS permissions for clusters, services, task definitions
-          Effect = "Allow"
-          Action = [
-            "ecs:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # RDS permissions for database instances
-          Effect = "Allow"
-          Action = [
-            "rds:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # Elastic Load Balancing permissions
-          Effect = "Allow"
-          Action = [
-            "elasticloadbalancing:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # Auto Scaling permissions
-          Effect = "Allow"
-          Action = [
-            "autoscaling:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # CloudWatch permissions (metrics, alarms)
-          Effect = "Allow"
-          Action = [
-            "cloudwatch:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # CloudFront permissions
-          Effect = "Allow"
-          Action = [
-            "cloudfront:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # Lambda permissions
-          Effect = "Allow"
-          Action = [
-            "lambda:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # S3 permissions
-          Effect = "Allow"
-          Action = [
-            "s3:*",
-          ]
-          Resource = "*"
-        },
-        {
-          # Cognito permissions
-          Effect = "Allow"
-          Action = [
-            "cognito-idp:*",
-          ]
-          Resource = "*"
-        },
-      ]
-    })
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:ListBucket",
+          "s3:PutObject",
+          "s3:DeleteObject"
+        ]
+        Resource = [
+          "arn:aws:s3:::three-tier-tf-state-us-east-2",
+          "arn:aws:s3:::three-tier-tf-state-us-east-2/*",
+        ]
+      },
+      {
+        # CloudWatch Logs permissions
+        Effect = "Allow"
+        Action = [
+          "logs:*",
+        ]
+        Resource = "arn:aws:logs:${var.aws_region}:*:*"
+      },
+      # SSM parameters
+      {
+        Effect = "Allow"
+        Action = [
+          "ssm:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # IAM permissions for creating/modifying roles and policies
+        # TODO: Scope down to specific resources for production
+        Effect = "Allow"
+        Action = [
+          "iam:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # EC2 permissions for VPC, instances, security groups, etc.
+        Effect = "Allow"
+        Action = [
+          "ec2:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # ECR permissions for repositories
+        Effect = "Allow"
+        Action = [
+          "ecr:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # ECS permissions for clusters, services, task definitions
+        Effect = "Allow"
+        Action = [
+          "ecs:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # RDS permissions for database instances
+        Effect = "Allow"
+        Action = [
+          "rds:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # Elastic Load Balancing permissions
+        Effect = "Allow"
+        Action = [
+          "elasticloadbalancing:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # Auto Scaling permissions
+        Effect = "Allow"
+        Action = [
+          "autoscaling:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # CloudWatch permissions (metrics, alarms)
+        Effect = "Allow"
+        Action = [
+          "cloudwatch:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # CloudFront permissions
+        Effect = "Allow"
+        Action = [
+          "cloudfront:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # Lambda permissions
+        Effect = "Allow"
+        Action = [
+          "lambda:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # S3 permissions
+        Effect = "Allow"
+        Action = [
+          "s3:*",
+        ]
+        Resource = "*"
+      },
+      {
+        # Cognito permissions
+        Effect = "Allow"
+        Action = [
+          "cognito-idp:*",
+        ]
+        Resource = "*"
+      },
+    ]
+  })
 }
 
 resource "aws_codebuild_project" "remediation" {
