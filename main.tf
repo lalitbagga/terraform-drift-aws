@@ -646,3 +646,65 @@ resource "aws_lambda_permission" "eventbridge_remediation_status" {
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.remediation_status.arn
 }
+
+resource "aws_iam_role" "drift_api_lambda" {
+  name = "terraform-drift-api-lambda"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "drift_api_lambda" {
+  name = "terraform-drift-api-lambda"
+  role = aws_iam_role.drift_api_lambda.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents",
+        ]
+        Resource = "arn:aws:logs:${var.aws_region}:*:*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:Query",
+        ]
+        Resource = aws_dynamodb_table.drift_events.arn
+      },
+    ]
+  })
+}
+
+data "archive_file" "drift_api_lambda" {
+  type        = "zip"
+  source_file = "${path.module}/lambda/get_drift_events.py"
+  output_path = "${path.module}/lambda/get_drift_events.zip"
+}
+
+resource "aws_lambda_function" "drift_api" {
+  function_name = "terraform-drift-api"
+  filename      = data.archive_file.drift_api_lambda.output_path
+  handler       = "get_drift_events.lambda_handler"
+  runtime       = "python3.12"
+  role          = aws_iam_role.drift_api_lambda.arn
+  timeout       = 10
+
+  source_code_hash = data.archive_file.drift_api_lambda.output_base64sha256
+  environment {
+    variables = {
+      DRIFT_EVENTS_TABLE = aws_dynamodb_table.drift_events.name
+    }
+  }
+}
