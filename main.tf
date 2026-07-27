@@ -862,3 +862,49 @@ resource "aws_s3_object" "dashboard_app" {
   content_type = "application/javascript; charset=utf-8"
   etag         = filemd5("${path.module}/dashboard/app.js")
 }
+
+# Scheduled Drift Detection
+resource "aws_iam_role" "eventbridge_codebuild" {
+  name = "terraform-drift-eventbridge-codebuild"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Principal = {
+        Service = "events.amazonaws.com"
+      }
+      Action = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "eventbridge_codebuild" {
+  name = "terraform-drift-eventbridge-codebuild"
+  role = aws_iam_role.eventbridge_codebuild.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "codebuild:StartBuild",
+      ]
+      Resource = aws_codebuild_project.drift.arn
+    }]
+  })
+}
+
+resource "aws_cloudwatch_event_rule" "drift_schedule" {
+  name                = "terraform-drift-schedule"
+  description         = "Scheduled rule to trigger Terraform drift detection"
+  schedule_expression = "rate(15 minutes)"
+  state               = "ENABLED"
+}
+
+resource "aws_cloudwatch_event_target" "drift_schedule" {
+  rule      = aws_cloudwatch_event_rule.drift_schedule.name
+  target_id = "TerraformDriftCodeBuild"
+  arn       = aws_codebuild_project.drift.arn
+  role_arn  = aws_iam_role.eventbridge_codebuild.arn
+}
