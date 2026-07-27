@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Read-only Terraform drift audit dashboard">
+    <title>Terraform Drift Monitor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Terraform Drift Monitor home">
+          <span class="brand-mark" aria-hidden="true">Δ</span>
+          <span>Drift Monitor</span>
+        </a>
+        <div class="system-status">
+          <span class="status-dot"></span>
+          Read-only audit
+        </div>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div>
+            <p class="eyebrow">Infrastructure observability</p>
+            <h1>Terraform drift,<br><span>clearly accounted for.</span></h1>
+            <p class="hero-copy">A live audit of configuration changes detected across your managed infrastructure.</p>
+          </div>
+          <button id="refresh-button" class="refresh-button" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v6h-6"/></svg>
+            Refresh data
+          </button>
+        </section>
+
+        <section class="controls" aria-label="Dashboard controls">
+          <label>
+            <span>Project</span>
+            <select id="project-select">
+              <option value="Three-Tier-Infra">Three-Tier-Infra</option>
+            </select>
+          </label>
+          <label>
+            <span>Severity</span>
+            <select id="severity-filter">
+              <option value="ALL">All severities</option>
+              <option value="HIGH">High</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="LOW">Low</option>
+            </select>
+          </label>
+          <div class="updated-at">
+            <span>Last updated</span>
+            <strong id="last-updated">Waiting for data</strong>
+          </div>
+        </section>
+
+        <section class="metrics" aria-label="Drift summary">
+          <article class="metric-card total">
+            <span>Total events</span>
+            <strong id="total-events">—</strong>
+            <small>Recorded detections</small>
+          </article>
+          <article class="metric-card high">
+            <span>High severity</span>
+            <strong id="high-count">—</strong>
+            <small>Manual review required</small>
+          </article>
+          <article class="metric-card medium">
+            <span>Medium severity</span>
+            <strong id="medium-count">—</strong>
+            <small>Review recommended</small>
+          </article>
+          <article class="metric-card low">
+            <span>Low severity</span>
+            <strong id="low-count">—</strong>
+            <small>Eligible for remediation</small>
+          </article>
+        </section>
+
+        <section class="history-section">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Audit trail</p>
+              <h2>Drift history</h2>
+            </div>
+            <span id="event-count" class="event-count"></span>
+          </div>
+
+          <div id="loading-state" class="state-panel">
+            <span class="spinner"></span>
+            Loading drift events…
+          </div>
+          <div id="error-state" class="state-panel error" hidden>
+            <strong>Unable to load drift history</strong>
+            <span id="error-message">The API did not respond.</span>
+          </div>
+          <div id="empty-state" class="state-panel" hidden>
+            <strong>No drift events found</strong>
+            <span>This project has a clean audit history.</span>
+          </div>
+          <div id="events-list" class="events-list" aria-live="polite"></div>
+        </section>
+      </main>
+
+      <footer>
+        <span>Terraform Drift Monitor</span>
+        <span>Data served from DynamoDB via API Gateway</span>
+      </footer>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

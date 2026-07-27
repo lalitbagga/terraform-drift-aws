@@ -714,6 +714,13 @@ resource "aws_lambda_function" "drift_api" {
 resource "aws_apigatewayv2_api" "drift_api" {
   name          = "terraform-drift-history"
   protocol_type = "HTTP"
+
+  cors_configuration {
+    allow_headers = ["content-type"]
+    allow_methods = ["GET"]
+    allow_origins = ["https://${aws_cloudfront_distribution.drift_dashboard.domain_name}"]
+    max_age       = 3600
+  }
 }
 
 resource "aws_apigatewayv2_integration" "drift_api" {
@@ -735,6 +742,11 @@ resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.drift_api.id
   name        = "$default"
   auto_deploy = true
+
+  default_route_settings {
+    throttling_burst_limit = 20
+    throttling_rate_limit  = 10
+  }
 }
 
 resource "aws_lambda_permission" "drift_api" {
@@ -743,4 +755,110 @@ resource "aws_lambda_permission" "drift_api" {
   function_name = aws_lambda_function.drift_api.function_name
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_apigatewayv2_api.drift_api.execution_arn}/*/*"
+}
+
+# ── Phase 4: Public Read-Only Dashboard ────────────────────────────────────────
+data "aws_caller_identity" "current" {}
+
+resource "aws_s3_bucket" "drift_dashboard" {
+  bucket = "terraform-drift-dashboard-${data.aws_caller_identity.current.account_id}"
+}
+
+resource "aws_s3_bucket_public_access_block" "drift_dashboard" {
+  bucket = aws_s3_bucket.drift_dashboard.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_cloudfront_origin_access_control" "drift_dashboard" {
+  name                              = "terraform-drift-dashboard"
+  description                       = "Private access to the Terraform drift dashboard bucket"
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
+data "aws_cloudfront_cache_policy" "managed_caching_optimized" {
+  name = "Managed-CachingOptimized"
+}
+
+resource "aws_cloudfront_distribution" "drift_dashboard" {
+  enabled             = true
+  default_root_object = "index.html"
+  price_class         = "PriceClass_100"
+
+  origin {
+    domain_name              = aws_s3_bucket.drift_dashboard.bucket_regional_domain_name
+    origin_id                = "drift-dashboard-s3"
+    origin_access_control_id = aws_cloudfront_origin_access_control.drift_dashboard.id
+  }
+
+  default_cache_behavior {
+    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+    cached_methods         = ["GET", "HEAD"]
+    target_origin_id       = "drift-dashboard-s3"
+    viewer_protocol_policy = "redirect-to-https"
+    cache_policy_id        = data.aws_cloudfront_cache_policy.managed_caching_optimized.id
+    compress               = true
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  viewer_certificate {
+    cloudfront_default_certificate = true
+  }
+}
+
+data "aws_iam_policy_document" "drift_dashboard" {
+  statement {
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.drift_dashboard.arn}/*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.drift_dashboard.arn]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "drift_dashboard" {
+  bucket = aws_s3_bucket.drift_dashboard.id
+  policy = data.aws_iam_policy_document.drift_dashboard.json
+}
+
+resource "aws_s3_object" "dashboard_index" {
+  bucket       = aws_s3_bucket.drift_dashboard.id
+  key          = "index.html"
+  source       = "${path.module}/dashboard/index.html"
+  content_type = "text/html; charset=utf-8"
+  etag         = filemd5("${path.module}/dashboard/index.html")
+}
+
+resource "aws_s3_object" "dashboard_styles" {
+  bucket       = aws_s3_bucket.drift_dashboard.id
+  key          = "styles.css"
+  source       = "${path.module}/dashboard/styles.css"
+  content_type = "text/css; charset=utf-8"
+  etag         = filemd5("${path.module}/dashboard/styles.css")
+}
+
+resource "aws_s3_object" "dashboard_app" {
+  bucket       = aws_s3_bucket.drift_dashboard.id
+  key          = "app.js"
+  source       = "${path.module}/dashboard/app.js"
+  content_type = "application/javascript; charset=utf-8"
+  etag         = filemd5("${path.module}/dashboard/app.js")
 }
