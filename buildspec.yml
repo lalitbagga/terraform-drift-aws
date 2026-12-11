@@ -3,7 +3,7 @@ version: 0.2
 phases:
   install:
     commands:
-      - curl -o terraform.zip https://releases.hashicorp.com/terraform/1.10.0/terraform_1.10.0_linux_amd64.zip
+      - curl -o terraform.zip https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip
       - unzip terraform.zip -d /usr/local/bin
   pre_build:
     commands:
@@ -14,7 +14,7 @@ phases:
     commands:
       - cd /tmp/Three-Tier-Infra
       - EXIT_CODE=0
-      - terraform plan -detailed-exitcode -out=plan.tfplan -lock=false || EXIT_CODE=$?
+      - terraform plan -detailed-exitcode -out=plan.tfplan -lock-timeout=5m || EXIT_CODE=$?
       - |
         if [ "$EXIT_CODE" -eq 2 ]; then
           echo "Drift detected. Extracting details..."

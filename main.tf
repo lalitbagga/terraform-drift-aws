@@ -33,6 +33,15 @@ resource "aws_iam_role_policy" "codebuild" {
         ]
       },
       {
+        # Take and release the state lock during plan. The state itself stays read only.
+        Effect = "Allow"
+        Action = [
+          "s3:PutObject",
+          "s3:DeleteObject",
+        ]
+        Resource = "arn:aws:s3:::three-tier-tf-state-us-east-2/three-tier/terraform.tfstate.tflock"
+      },
+      {
         # CloudWatch Logs permissions
         Effect = "Allow"
         Action = [
