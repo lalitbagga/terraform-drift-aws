@@ -1,14 +1,24 @@
 version: 0.2
 
+# Pinned inputs. Both build files must hold the same values, so that an apply
+# runs the same code and binary that the drift check ran.
+# Move INFRA_COMMIT forward when you apply a change to Three-Tier-Infra.
+env:
+  variables:
+    TF_SHA256: "1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc"
+    INFRA_COMMIT: "cc01a8113b07049bcb07401a8b20430c8f53fdbb"
+
 phases:
   install:
     commands:
-      - curl -o terraform.zip https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip
+      - curl -fsSLo terraform.zip https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip
+      - echo "$TF_SHA256  terraform.zip" | sha256sum -c -
       - unzip terraform.zip -d /usr/local/bin
   pre_build:
     commands:
       - git clone https://github.com/lalitbagga/Three-Tier-Infra.git /tmp/Three-Tier-Infra
       - cd /tmp/Three-Tier-Infra
+      - git checkout --detach "$INFRA_COMMIT"
       - terraform init
   build:
     commands:
